@@ -41,6 +41,34 @@ The pose comes from `/odometry/filtered`, the output of a `robot_localization` E
 
 Gazebo publishes both with all-zero covariance matrices, and the filter does not fuse a measurement it is told is perfect. `covariance_relay.py` republishes them with realistic covariances, which is the same fix as on the real rover.
 
+## Navigation with Nav2
+
+The same task can be run with [Nav2](https://docs.nav2.org/) instead of the hand-written state machine. The perception stays the same; path planning, path following and recovery are left to Nav2.
+
+```
+Gazebo ──bridge──► /scan, /camera/image, /imu, odometry
+                        │
+covariance_relay ──► EKF ──► /odometry/filtered, tf my_robot/odom → my_robot/chassis
+                        │
+/scan ──► slam_toolbox ──► /map, tf map → my_robot/odom
+                        │
+panel_goal ──NavigateToPose──► Nav2 ──► /model/my_robot/cmd_vel
+```
+
+- **EKF** (`config/ekf.yaml`, unchanged): the smooth, drifting pose in the odometry frame.
+- **slam_toolbox** (`config/slam_toolbox.yaml`): builds the map of the maze from the LiDAR while the rover drives, and publishes `map → my_robot/odom`, which corrects the drift.
+- **Nav2** (`config/nav2_params.yaml`): a global costmap (SLAM map + LiDAR) and a rolling 3 m local costmap; NavFn plans the path, Regulated Pure Pursuit follows it, and the default behaviour tree replans at 1 Hz and clears the costmaps, spins, waits or backs up if the rover is stuck.
+- **`panel_goal.py`**: turns until the camera sees the panel, centres it, averages ten sightings to place it in the map frame, then sends Nav2 a goal 0.75 m in front of it, facing it.
+
+```bash
+sudo apt install ros-jazzy-navigation2 ros-jazzy-nav2-bringup ros-jazzy-slam-toolbox
+ros2 launch launch/nav2.launch.py            # add rviz:=true for RViz, headless:=false for the Gazebo window
+```
+
+The launch file starts everything, including the simulation, the bridge and the EKF. Watch `/nav/state` (SEARCH, ALIGN, LOCATE, NAVIGATE, ARRIVED or FAILED).
+
+Known limits: the goal is sent once, from a distance estimate that is good to about 15 cm at 4 m (one pixel of panel width), and the rover returns to the side it first saw the panel from.
+
 ## What is in this repository
 
 | File | Role |
@@ -48,6 +76,12 @@ Gazebo publishes both with all-zero covariance matrices, and the filter does not
 | `autonomous_nav_hsv.py` | Navigation node: HSV target detection, state machine, LiDAR gap finding |
 | `covariance_relay.py` | Adds covariances to the simulator's odometry and IMU so the EKF accepts them |
 | `config/ekf.yaml` | `robot_localization` EKF: wheel odometry + IMU |
+| `launch/nav2.launch.py` | Nav2 version of the task: simulation, bridge, EKF, SLAM, Nav2 and `panel_goal.py` in one command |
+| `panel_goal.py` | Finds the panel with the camera and sends Nav2 the goal |
+| `goal_math.py` | Geometry of that goal (pinhole model, stand-off pose), no ROS |
+| `tests/test_goal_math.py` | Tests of that geometry: `python3 -m pytest tests/` |
+| `config/nav2_params.yaml` | Nav2: costmaps, NavFn planner, Regulated Pure Pursuit controller, recovery behaviours |
+| `config/slam_toolbox.yaml` | `slam_toolbox` online mapping |
 | `worlds/target_world.sdf` | Maze with an orange target panel; rover with a 360° LiDAR, a camera and an IMU |
 | `autonomous_nav.py` | First navigation node: QR-code target, stop in front of obstacles |
 | `worlds/my_world.sdf` | Maze used by the first node (QR panel, no IMU) |
@@ -95,6 +129,8 @@ In RViz, set the fixed frame to `my_robot/odom` and add `/scan`, `/camera/annota
 ## Status
 
 `autonomous_nav_hsv.py`, `covariance_relay.py` and `config/ekf.yaml` are a re-implementation of the rover's navigation for the simulation.
+
+The Nav2 version has not been run in Gazebo yet. Its goal geometry is tested (`tests/`), and its parameters are written against Nav2 1.3 (Jazzy) and still need tuning in simulation.
 
 The physical rover (ESP32, custom PCB, IMU, LiDAR and ultrasonic sensors) was built with the EPFL Xplore rover team.
 

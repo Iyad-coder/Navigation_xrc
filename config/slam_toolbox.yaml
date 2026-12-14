@@ -1,0 +1,34 @@
+# slam_toolbox, online asynchronous mapping. Used by launch/nav2.launch.py.
+# It builds the map of the maze from the LiDAR while the rover drives, publishes it on
+# /map and publishes the transform map -> my_robot/odom, which corrects the EKF's drift.
+# Values not listed here keep the defaults of slam_toolbox.
+slam_toolbox:
+  ros__parameters:
+    use_sim_time: true
+    solver_plugin: solver_plugins::CeresSolver
+    ceres_linear_solver: SPARSE_NORMAL_CHOLESKY
+    ceres_preconditioner: SCHUR_JACOBI
+    ceres_trust_strategy: LEVENBERG_MARQUARDT
+    ceres_dogleg_type: TRADITIONAL_DOGLEG
+    ceres_loss_function: None
+
+    odom_frame: my_robot/odom
+    map_frame: map
+    base_frame: my_robot/chassis
+    scan_topic: /scan
+    mode: mapping
+
+    transform_publish_period: 0.02
+    map_update_interval: 2.0        # s, the maze is small: refresh the map often
+    resolution: 0.05
+    min_laser_range: 0.12           # same as the simulated LiDAR
+    max_laser_range: 10.0
+    minimum_time_interval: 0.5
+    transform_timeout: 0.2
+    tf_buffer_duration: 30.0
+    stack_size_to_use: 40000000
+
+    use_scan_matching: true
+    minimum_travel_distance: 0.2    # m between two scans added to the map
+    minimum_travel_heading: 0.2     # rad
+    do_loop_closing: true

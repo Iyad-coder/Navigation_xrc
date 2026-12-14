@@ -47,7 +47,7 @@ The EKF takes poses and velocities, not raw distances, so each sensor is first t
 
 **LiDAR** (`lidar_odometry.py`). Two consecutive scans are aligned with a point-to-line ICP: the motion that puts the new points back on the walls of the previous scan is the rover's motion. Divided by the time between scans, it is a velocity. The wheels give the first guess. The covariance comes from the geometry of the scan: along a straight corridor the walls say nothing about the forward motion, the variance in that direction is huge, and the filter keeps the wheels there.
 
-**Camera** (`camera_landmark.py`). The first sightings of the panel fix its position in the odometry frame. The panel does not move, so each later sighting gives the rover's position: `rover = landmark − R(yaw) · panel seen from the rover`. The depth comes from the panel's apparent width, so its error grows with the square of the distance, and the covariance follows. This is the only absolute measurement in the filter: the three others measure motion and their errors add up.
+**Camera** (`camera_landmark.py`). The first sightings of the panel fix its position in the odometry frame. The panel does not move, so each later sighting gives the rover's position: `rover = landmark − R(yaw) · panel seen from the rover`. The depth comes from the panel's apparent width, so its error grows with the square of the distance, and the covariance follows. Seen at an angle the panel looks narrower, hence further away, so a sighting is used only if a second depth, from the height of the panel's top edge in the image, agrees with the first. This is the only absolute measurement in the filter: the three others measure motion and their errors add up.
 
 `fusion_math.py` holds the geometry of both, without ROS. `python3 -m pytest tests/` checks it on synthetic scans of the maze.
 
@@ -112,7 +112,7 @@ In RViz, set the fixed frame to `my_robot/odom` and add `/scan`, `/camera/annota
 
 `autonomous_nav_hsv.py`, `covariance_relay.py` and `config/ekf.yaml` are a re-implementation of the rover's navigation for the simulation.
 
-The LiDAR and camera sources of the EKF are tested on synthetic data only (`tests/`); they have not been run in Gazebo yet.
+The LiDAR and camera sources of the EKF have been run in Gazebo (headless, three runs of the maze): the rover reaches the panel with the four-source filter. Against the simulator's ground truth, the mean position error is 3 to 4 cm, versus 2 cm with wheels and IMU only. The simulated wheels hardly slip, so their odometry is already almost exact here and the two extra sources mostly add their own noise. They are there for the case the simulation does not show: wheels that slip. That case has not been tested.
 
 The physical rover (ESP32, custom PCB, IMU, LiDAR and ultrasonic sensors) was built with the EPFL Xplore rover team.
 

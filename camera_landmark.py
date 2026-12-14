@@ -31,9 +31,12 @@ IMG_WIDTH = 640
 FOCAL_PX = (IMG_WIDTH / 2) / math.tan(1.3962634 / 2)
 CAMERA_OFFSET = 0.20                    # camera is 20 cm ahead of the chassis centre
 
+IMG_HEIGHT = 480
+PANEL_TOP = 0.41                        # m, height of the panel's top edge above the ground
+CAMERA_HEIGHT = 0.11                    # m, height of the camera above the ground
+
 MIN_WIDTH_PX = 12                       # further than ~10 m: too small to measure
-MAX_ASPECT = 1.25                       # taller than wide: seen at an angle or half hidden,
-                                        # the width no longer gives the distance
+MAX_DEPTH_MISMATCH = 0.04               # the two depth estimates must agree this well
 LANDMARK_SAMPLES = 10                   # sightings averaged to place the landmark
 
 
@@ -55,7 +58,14 @@ class CameraLandmark(Node):
         self.pose = (p.x, p.y, yaw)
 
     def detect(self, frame):
-        """Bounding box (x, w) of the panel, or None if it cannot be measured."""
+        """Bounding box (x, w) of the panel, or None if it cannot be measured.
+
+        The depth comes from the panel's apparent width, which is only right when the panel
+        is seen face on and whole. Seen at an angle, or with a wall hiding one side, it looks
+        narrower and therefore further away. The top edge gives a second depth that does not
+        depend on the width (the low walls of the maze never hide it). The sighting is used
+        only if the two agree.
+        """
         mask = cv2.inRange(cv2.cvtColor(frame, cv2.COLOR_BGR2HSV), HSV_LOW, HSV_HIGH)
         mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
         contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
@@ -64,8 +74,12 @@ class CameraLandmark(Node):
         best = max(contours, key=cv2.contourArea)
         if cv2.contourArea(best) < MIN_AREA_PX:
             return None
-        x, _, w, h = cv2.boundingRect(best)
-        if x <= 1 or x + w >= IMG_WIDTH - 1 or w < MIN_WIDTH_PX or h > MAX_ASPECT * w:
+        x, y, w, _ = cv2.boundingRect(best)
+        if x <= 1 or x + w >= IMG_WIDTH - 1 or w < MIN_WIDTH_PX or y <= 1 or y >= IMG_HEIGHT / 2:
+            return None
+        depth_width = PANEL_WIDTH * FOCAL_PX / w
+        depth_top = (PANEL_TOP - CAMERA_HEIGHT) * FOCAL_PX / (IMG_HEIGHT / 2 - y)
+        if abs(depth_width / depth_top - 1.0) > MAX_DEPTH_MISMATCH:
             return None
         return x, w
 

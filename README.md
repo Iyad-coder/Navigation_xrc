@@ -2,7 +2,7 @@
 
 Autonomous navigation for a four-wheel differential-drive rover, built with **ROS 2 Jazzy** and **Gazebo Harmonic** for the EPFL Xplore Rover Challenge.
 
-The rover finds a coloured target panel with its camera, drives to it through a maze and stops in front of it. A 2D LiDAR finds a free passage when the way is blocked, and an Extended Kalman Filter fuses wheel odometry and IMU data to estimate the rover's pose.
+The rover finds a coloured target panel with its camera, drives to it through a maze and stops in front of it. A 2D LiDAR finds a free passage when the way is blocked, and an Extended Kalman Filter fuses wheel odometry, the IMU, LiDAR scan matching and camera sightings of the panel to estimate the rover's pose.
 
 ## How the navigation works
 
@@ -37,9 +37,19 @@ Each LiDAR scan is converted to points in the robot frame. A direction counts as
 The pose comes from `/odometry/filtered`, the output of a `robot_localization` EKF (`config/ekf.yaml`) that fuses:
 
 - wheel odometry: forward speed and yaw rate;
-- IMU: yaw and yaw rate.
+- IMU: yaw and yaw rate;
+- LiDAR: forward speed, sideways speed and yaw rate, from scan matching;
+- camera: x and y, from the target panel used as a landmark.
 
 Gazebo publishes both with all-zero covariance matrices, and the filter does not fuse a measurement it is told is perfect. `covariance_relay.py` republishes them with realistic covariances, which is the same fix as on the real rover.
+
+The EKF takes poses and velocities, not raw distances, so each sensor is first turned into one of those.
+
+**LiDAR** (`lidar_odometry.py`). Two consecutive scans are aligned with a point-to-line ICP: the motion that puts the new points back on the walls of the previous scan is the rover's motion. Divided by the time between scans, it is a velocity. The wheels give the first guess. The covariance comes from the geometry of the scan: along a straight corridor the walls say nothing about the forward motion, the variance in that direction is huge, and the filter keeps the wheels there.
+
+**Camera** (`camera_landmark.py`). The first sightings of the panel fix its position in the odometry frame. The panel does not move, so each later sighting gives the rover's position: `rover = landmark − R(yaw) · panel seen from the rover`. The depth comes from the panel's apparent width, so its error grows with the square of the distance, and the covariance follows. This is the only absolute measurement in the filter: the three others measure motion and their errors add up.
+
+`fusion_math.py` holds the geometry of both, without ROS. `python3 -m pytest tests/` checks it on synthetic scans of the maze.
 
 ## What is in this repository
 
@@ -47,7 +57,11 @@ Gazebo publishes both with all-zero covariance matrices, and the filter does not
 | --- | --- |
 | `autonomous_nav_hsv.py` | Navigation node: HSV target detection, state machine, LiDAR gap finding |
 | `covariance_relay.py` | Adds covariances to the simulator's odometry and IMU so the EKF accepts them |
-| `config/ekf.yaml` | `robot_localization` EKF: wheel odometry + IMU |
+| `lidar_odometry.py` | LiDAR scan matching: publishes a velocity with covariance for the EKF |
+| `camera_landmark.py` | Target panel as a landmark: publishes the rover's position for the EKF |
+| `fusion_math.py` | Geometry of the two nodes above (ICP, pinhole model, covariances), no ROS |
+| `tests/test_fusion_math.py` | Tests of that geometry on synthetic scans |
+| `config/ekf.yaml` | `robot_localization` EKF: wheel odometry + IMU + LiDAR + camera |
 | `worlds/target_world.sdf` | Maze with an orange target panel; rover with a 360° LiDAR, a camera and an IMU |
 | `autonomous_nav.py` | First navigation node: QR-code target, stop in front of obstacles |
 | `worlds/my_world.sdf` | Maze used by the first node (QR panel, no IMU) |
@@ -82,8 +96,10 @@ ros2 run ros_gz_bridge parameter_bridge \
   '/model/my_robot/cmd_vel@geometry_msgs/msg/Twist]gz.msgs.Twist' \
   '/model/my_robot/odometry@nav_msgs/msg/Odometry[gz.msgs.Odometry'
 
-# 3. Covariances, then the EKF
+# 3. Covariances, LiDAR and camera sources, then the EKF
 python3 covariance_relay.py
+python3 lidar_odometry.py
+python3 camera_landmark.py
 ros2 run robot_localization ekf_node --ros-args --params-file config/ekf.yaml
 
 # 4. Navigation
@@ -95,6 +111,8 @@ In RViz, set the fixed frame to `my_robot/odom` and add `/scan`, `/camera/annota
 ## Status
 
 `autonomous_nav_hsv.py`, `covariance_relay.py` and `config/ekf.yaml` are a re-implementation of the rover's navigation for the simulation.
+
+The LiDAR and camera sources of the EKF are tested on synthetic data only (`tests/`); they have not been run in Gazebo yet.
 
 The physical rover (ESP32, custom PCB, IMU, LiDAR and ultrasonic sensors) was built with the EPFL Xplore rover team.
 

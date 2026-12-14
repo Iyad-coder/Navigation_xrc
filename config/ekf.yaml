@@ -18,3 +18,14 @@ ekf_filter_node:
                   false, false, false, false, false, true,
                   false, false, false]
     imu0_relative: true
+    # LiDAR scan matching (lidar_odometry.py): forward speed, sideways speed and yaw rate
+    odom1: /lidar/odometry
+    odom1_config: [false, false, false, false, false, false,
+                   true,  true,  false, false, false, true,
+                   false, false, false]
+    # camera, target panel as a landmark (camera_landmark.py): x and y
+    pose0: /camera/landmark_pose
+    pose0_config: [true,  true,  false, false, false, false,
+                   false, false, false, false, false, false,
+                   false, false, false]
+    pose0_rejection_threshold: 4.0
